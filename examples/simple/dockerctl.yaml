@@ -9,6 +9,9 @@ envs:
   - stage
   - prod
 
-serviceGroups:
+namespaces:
   - name: test1
+  - name: test2
+    envs:
+      - dev
 

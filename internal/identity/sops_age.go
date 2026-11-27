@@ -2,15 +2,18 @@ package identity
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
+
+	"github.com/TimCares/go-see"
+	"go.uber.org/zap"
+	"go.yaml.in/yaml/v3"
 
 	"github.com/TimCares/go-dockerctl/internal/identity/sops"
 	"github.com/TimCares/go-dockerctl/internal/utils"
-	"github.com/TimCares/go-see"
-	"go.uber.org/zap"
-	"gopkg.in/yaml.v3"
 )
 
 // SOPSKeySources are the kinds of key SOPS can encrypt secrets for.
@@ -25,45 +28,55 @@ const (
 	KMS SOPSKeySources = "kms"
 )
 
+// addAgeRecipientToSOPSConfig adds recipient to the creation rules with the given path regexes.
+//
+// Missing rules, and a missing config file, are created. New rules come first,
+// because SOPS uses the first matching rule and they are more specific than a user's catch-all rule.
 func addAgeRecipientToSOPSConfig(ctx context.Context, configPath string, creationRules []string, recipient string) error {
-	ctx = context.WithValue(ctx, "sopsConfigPath", configPath)
-
-	rawConfig, err := os.ReadFile(configPath)
-	if err != nil {
-		return fmt.Errorf("reading sops config file: %w", err)
-	}
+	ctx = see.With(ctx, zap.String("sopsConfigPath", configPath))
 
 	var sopsConfig sops.Config
 
-	if err := yaml.Unmarshal(rawConfig, &sopsConfig); err != nil {
-		return fmt.Errorf("decoding sops config file: %w", err)
-	}
-
-	creationRuleRegexesSet := make(map[string]struct{}, len(creationRules))
-
-	for _, creationRuleRegex := range creationRules {
-		creationRuleRegexesSet[creationRuleRegex] = struct{}{}
-	}
-
-	var writeRequired = false
-
-	for i := range sopsConfig.CreationRules {
-		creationRule := &sopsConfig.CreationRules[i]
-
-		if _, ok := creationRuleRegexesSet[creationRule.PathRegex]; ok {
-			if !slices.Contains(creationRule.Age, recipient) {
-				creationRule.Age = append(creationRule.Age, recipient)
-				see.L(ctx).Info("Added recipient to creation rule", zap.String("creationRule", creationRule.PathRegex))
-				writeRequired = true
-			} else {
-				see.L(ctx).Info("Creation rule already has recipient", zap.String("creationRule", creationRule.PathRegex))
-			}
+	rawConfig, err := os.ReadFile(configPath)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		see.L(ctx).Info("Creating sops config file")
+	case err != nil:
+		return fmt.Errorf("reading sops config file: %w", err)
+	default:
+		if err := yaml.Unmarshal(rawConfig, &sopsConfig); err != nil {
+			return fmt.Errorf("decoding sops config file: %w", err)
 		}
+	}
+
+	writeRequired := false
+	var newRules []sops.CreationRule
+
+	for _, pathRegex := range creationRules {
+		i := slices.IndexFunc(sopsConfig.CreationRules, func(rule sops.CreationRule) bool {
+			return rule.PathRegex == pathRegex
+		})
+		if i == -1 {
+			newRules = append(newRules, sops.CreationRule{PathRegex: pathRegex, Age: []string{recipient}})
+			see.L(ctx).Info("Added creation rule with recipient", zap.String("creationRule", pathRegex))
+			writeRequired = true
+			continue
+		}
+
+		creationRule := &sopsConfig.CreationRules[i]
+		if slices.Contains(creationRule.Age, recipient) {
+			see.L(ctx).Info("Creation rule already has recipient", zap.String("creationRule", pathRegex))
+			continue
+		}
+		creationRule.Age = append(creationRule.Age, recipient)
+		see.L(ctx).Info("Added recipient to creation rule", zap.String("creationRule", pathRegex))
+		writeRequired = true
 	}
 
 	if !writeRequired {
 		return nil
 	}
+	sopsConfig.CreationRules = append(newRules, sopsConfig.CreationRules...)
 
 	updatedConfig, err := yaml.Marshal(&sopsConfig)
 	if err != nil {
@@ -77,6 +90,10 @@ func addAgeRecipientToSOPSConfig(ctx context.Context, configPath string, creatio
 	return nil
 }
 
-func SOPSConfigCreationRule(env string) string {
-	return fmt.Sprintf("\\.%s\\.yaml$", env) // "\.prod\.yaml$" => Matches any "^*\.prod\.yaml$".
+// SOPSConfigCreationRule is the path regex of the creation rule for every SOPS file named fileName.
+//
+// SOPS matches it against the path relative to the SOPS config,
+// so it matches the file name in any dir, but no file merely ending with it.
+func SOPSConfigCreationRule(fileName string) string {
+	return `(^|[/\\])` + regexp.QuoteMeta(fileName) + `$`
 }

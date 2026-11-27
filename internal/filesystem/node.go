@@ -25,13 +25,14 @@ type File struct {
 	Secret bool
 }
 
-// Dir expects a directory containing at least the given Children, keyed by name.
-// Entries not listed in Children are allowed.
+// Dir expects a directory containing the given Children, keyed by name.
+// Entries not listed in Children are rejected unless AllowUnlisted is set.
 type Dir struct {
 	// Secret requires that only the owner can read, write, and enter: mode 0700 on Unix,
 	// see [checkSecretAccess] for Windows. It is not inherited by Children.
-	Secret   bool
-	Children map[string]Node
+	Secret        bool
+	Children      map[string]Node
+	AllowUnlisted bool
 }
 
 // Optional accepts a missing entry, but validates Node if the entry exists.
@@ -109,7 +110,7 @@ func (d Dir) Validate(path string) error {
 		delete(availableChildrenSet, childName)
 	}
 
-	if len(availableChildrenSet) > 0 {
+	if !d.AllowUnlisted && len(availableChildrenSet) > 0 {
 		return fmt.Errorf("unexpected files: %s", slices.Sorted(maps.Keys(availableChildrenSet)))
 	}
 

@@ -7,9 +7,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/TimCares/go-dockerctl/internal/utils"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
+
+	"github.com/TimCares/go-dockerctl/internal/utils"
 )
 
 const (

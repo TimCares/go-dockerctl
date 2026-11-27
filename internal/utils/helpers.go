@@ -48,6 +48,22 @@ func FindExcluded[T comparable](subset, superset []T) []T {
 	return excluded
 }
 
+// Intersect returns the items of a that are also in b, in the order of a.
+func Intersect[T comparable](a, b []T) []T {
+	set := make(map[T]struct{}, len(b))
+	for _, item := range b {
+		set[item] = struct{}{}
+	}
+
+	intersection := []T{}
+	for _, item := range a {
+		if _, ok := set[item]; ok {
+			intersection = append(intersection, item)
+		}
+	}
+	return intersection
+}
+
 func IsSubset[T comparable](subset, superset []T) bool {
 	excluded := FindExcluded(subset, superset)
 	return len(excluded) == 0

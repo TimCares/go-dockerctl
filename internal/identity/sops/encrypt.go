@@ -6,13 +6,14 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/TimCares/go-dockerctl/internal/utils"
 	"github.com/getsops/sops/v3"
 	"github.com/getsops/sops/v3/aes"
 	"github.com/getsops/sops/v3/cmd/sops/common"
 	"github.com/getsops/sops/v3/config"
 	"github.com/getsops/sops/v3/keyservice"
 	"github.com/getsops/sops/v3/version"
+
+	"github.com/TimCares/go-dockerctl/internal/utils"
 )
 
 // EncryptData encrypts plaintext bytes using the creation rule in .sops.yaml that matches path.

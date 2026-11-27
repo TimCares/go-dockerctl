@@ -9,10 +9,11 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/TimCares/go-dockerctl/internal/utils"
 	"github.com/TimCares/go-see"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
+
+	"github.com/TimCares/go-dockerctl/internal/utils"
 )
 
 type ProjectMetadata struct {
@@ -103,7 +104,6 @@ func MaybeAddProjectMetaFileToGitignore(ctx context.Context, projectPath string)
 	gitignoreFile.WriteString(addString)
 
 	see.L(ctx).Info("Added dockerctl metafile to .gitignore at: %s. Reason: Should not be commited.", zap.String("pathToGitRepo", gitRepoPathAbs))
-
 }
 
 func gitignoreAlreadyContainsIgnore(gitignoreContent string) bool {

@@ -14,6 +14,7 @@ import (
 	"filippo.io/age"
 	"github.com/TimCares/go-see"
 	"github.com/getsops/sops/v3"
+	sopsage "github.com/getsops/sops/v3/age"
 	"go.uber.org/zap"
 
 	"github.com/TimCares/go-dockerctl"
@@ -138,6 +139,8 @@ type AddSOPSIdentityArgs struct {
 	CreationRules  []string
 	SopsFilePaths  []string
 	Recipient      string
+	// AgeKeyFiles are the key files of this host, used to decrypt files that are already encrypted.
+	AgeKeyFiles []string
 }
 
 func AddSOPSIdentity(ctx context.Context, opts AddSOPSIdentityArgs) error {
@@ -145,12 +148,17 @@ func AddSOPSIdentity(ctx context.Context, opts AddSOPSIdentityArgs) error {
 		return fmt.Errorf("age recipient invalid, expected pattern %s, found %s", AgeRecipientPattern.String(), opts.Recipient)
 	}
 
+	identities, err := loadAgeIdentities(opts.AgeKeyFiles)
+	if err != nil {
+		return err
+	}
+
 	if err := addAgeRecipientToSOPSConfig(ctx, opts.SopsConfigPath, opts.CreationRules, opts.Recipient); err != nil {
 		return fmt.Errorf("adding recipient to sops config %s: %w", opts.SopsConfigPath, err)
 	}
 
 	for _, sopsFilePath := range opts.SopsFilePaths {
-		err := updateOrEncrypt(ctx, opts.SopsConfigPath, sopsFilePath)
+		err := updateOrEncrypt(ctx, opts.SopsConfigPath, sopsFilePath, identities)
 		if err != nil {
 			return fmt.Errorf("adding recipient as recipient to %s: %w", sopsFilePath, err)
 		}
@@ -159,8 +167,32 @@ func AddSOPSIdentity(ctx context.Context, opts AddSOPSIdentityArgs) error {
 	return nil
 }
 
-func updateOrEncrypt(ctx context.Context, sopsConfigFilePath string, sopsFilePath string) error {
-	if err := internalSOPS.UpdateKeys(sopsConfigFilePath, sopsFilePath); err != nil {
+func loadAgeIdentities(keyFiles []string) (sopsage.ParsedIdentities, error) {
+	var identities sopsage.ParsedIdentities
+	for _, keyFile := range keyFiles {
+		b, err := os.ReadFile(keyFile)
+		if err != nil {
+			return nil, fmt.Errorf("reading key file: %w", err)
+		}
+		// Parsing errors may embed the offending line, which may contain the private key.
+		if err := identities.Import(string(b)); err != nil {
+			return nil, fmt.Errorf("parsing key file %s failed", keyFile)
+		}
+	}
+	return identities, nil
+}
+
+func updateOrEncrypt(ctx context.Context, sopsConfigFilePath string, sopsFilePath string, identities sopsage.ParsedIdentities) error {
+	info, err := os.Stat(sopsFilePath)
+	if err != nil {
+		return err
+	}
+	if info.Size() == 0 {
+		see.L(ctx).Debug("Skipping empty sops file, as there is nothing to encrypt", zap.String("file", sopsFilePath))
+		return nil
+	}
+
+	if err := internalSOPS.UpdateKeys(sopsConfigFilePath, sopsFilePath, identities); err != nil {
 		if errors.Is(err, sops.MetadataNotFound) {
 			// File not encrypted yet. Encrypt instead of updatekeys.
 			return internalSOPS.Encrypt(sopsConfigFilePath, sopsFilePath)

@@ -3,10 +3,11 @@ package events
 import (
 	"context"
 
-	"github.com/TimCares/go-dockerctl/internal/identity"
 	"github.com/TimCares/go-see"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
+
+	"github.com/TimCares/go-dockerctl/internal/identity"
 )
 
 // ---

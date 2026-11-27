@@ -58,6 +58,7 @@ func NewNamespace(name string, envs []string) Namespace {
 		},
 	}
 }
+
 func (n Namespace) checkValidEnvs(envs []string) error {
 	invalidEnvs := utils.FindExcluded(envs, n.Envs)
 	if len(invalidEnvs) > 0 {
@@ -67,12 +68,10 @@ func (n Namespace) checkValidEnvs(envs []string) error {
 }
 
 func (n Namespace) iterParameterGroupFilesOrdered(p ParameterGroup, envs []string) ([]string, error) {
-	err := n.checkValidEnvs(envs)
-	if err != nil {
-		return []string{}, nil
+	if err := n.checkValidEnvs(envs); err != nil {
+		return []string{}, err
 	}
 	return p.IterFilesOrdered(envs), nil
-
 }
 
 func (n Namespace) IterValueFilesOrdered(envs []string) ([]string, error) {
@@ -93,7 +92,6 @@ func (n Namespace) IterFilesOrdered(envs []string) ([]string, error) {
 		return []string{}, err
 	}
 	return append(valueFiles, secretFiles...), nil
-
 }
 
 func (n Namespace) Validate(path string) error {
@@ -113,7 +111,7 @@ func (n Namespace) makeFilesystemLayout() fs.Dir {
 	return fs.Dir{Children: map[string]fs.Node{
 		secretsDirName:               fs.Optional{Node: n.secretsGroup.MakeFilesystemLayout()},
 		configDirName:                fs.Optional{Node: n.valuesGroup.MakeFilesystemLayout()},
-		templatesDirName:             fs.Optional{Node: fs.Dir{}},
+		templatesDirName:             fs.Optional{Node: fs.Dir{AllowUnlisted: true}},
 		docker.DockerComposeFileName: fs.File{},
 	}}
 }

@@ -64,7 +64,9 @@ func cliAddSOPSRecipient(ctx context.Context, cmd *cli.Command, p Project) error
 
 	args := core.AddSOPSRecipientArgs{
 		ProjectPath:      p.Settings.ProjectPath,
+		ProjectMetadata:  p.Metadata,
 		NamespaceConfigs: p.Config.Namespaces,
+		ProjectEnvs:      p.Config.Envs,
 		Envs:             p.Envs,
 		Recipient:        recipient,
 	}

@@ -9,12 +9,13 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/TimCares/go-dockerctl/internal/appdirs"
-	"github.com/TimCares/go-dockerctl/internal/project"
-	"github.com/TimCares/go-dockerctl/internal/utils"
 	"github.com/TimCares/go-see"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
+
+	"github.com/TimCares/go-dockerctl/internal/appdirs"
+	"github.com/TimCares/go-dockerctl/internal/project"
+	"github.com/TimCares/go-dockerctl/internal/utils"
 )
 
 // The major version of the projects.json file,
@@ -279,5 +280,4 @@ func checkProjectRegistered(ctx context.Context, opts ProjectRegisteredCheckOpts
 	}
 
 	return true, nil
-
 }

@@ -2,6 +2,7 @@ package sops
 
 import (
 	"fmt"
+	"strings"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -15,7 +16,13 @@ func (s *stringList) UnmarshalYAML(node *yaml.Node) error {
 		if err := node.Decode(&value); err != nil {
 			return err
 		}
-		*s = []string{value}
+		// SOPS accepts a comma-separated string of keys.
+		*s = []string{}
+		for key := range strings.SplitSeq(value, ",") {
+			if key = strings.TrimSpace(key); key != "" {
+				*s = append(*s, key)
+			}
+		}
 
 	case yaml.SequenceNode:
 		var values []string

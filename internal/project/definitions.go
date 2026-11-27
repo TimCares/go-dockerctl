@@ -44,6 +44,12 @@ func MetaFile(root string) string {
 	return filepath.Join(root, metaDirName, metaFileName)
 }
 
+// SecretFileName is the name of the SOPS file of env inside a [SecretsDir].
+// An empty env is the defaults file, which applies to all envs.
+func SecretFileName(env string) string {
+	return buildFileName(env, true)
+}
+
 // buildFileName creates the yaml filename of a file containing application specific
 // parameters for one or more services managed by dockerctl.
 //

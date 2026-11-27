@@ -58,11 +58,28 @@ func getAgeIdentityPath(projectMetadata *project.ProjectMetadata, env string) (s
 	return identity.AgeKeyFile(envDir), nil
 }
 
+// localAgeKeyFiles returns the key files this host has for any of envs.
+// A defaults file can be decrypted with the key of any env, so all are needed, not only the ones being changed.
+func localAgeKeyFiles(projectMetadata *project.ProjectMetadata, envs []string) ([]string, error) {
+	keyFiles := make([]string, 0, len(envs))
+	for _, env := range envs {
+		keyFile, err := getAgeIdentityPath(projectMetadata, env)
+		if err != nil {
+			return nil, err
+		}
+		keyFiles = append(keyFiles, keyFile)
+	}
+	return utils.FilterFilesExist(keyFiles)
+}
+
 type AddSOPSRecipientArgs struct {
 	ProjectPath      string
+	ProjectMetadata  *project.ProjectMetadata
 	NamespaceConfigs []config.NamespaceConfig
-	Envs             []string
-	Recipient        string
+	// ProjectEnvs are all envs of the project, while Envs are the ones to add the recipient to.
+	ProjectEnvs []string
+	Envs        []string
+	Recipient   string
 }
 
 func AddSOPSRecipient(ctx context.Context, args AddSOPSRecipientArgs) error {
@@ -80,6 +97,11 @@ func AddSOPSRecipient(ctx context.Context, args AddSOPSRecipientArgs) error {
 	sopsFilePaths = append(sopsFilePaths, rootSOPSFilePaths...)
 
 	for _, namespaceConfig := range args.NamespaceConfigs {
+		namespaceEnvs := utils.Intersect(args.Envs, namespaceConfig.Envs)
+		if len(namespaceEnvs) == 0 {
+			continue // Not deployed to any of the envs, so its hosts must not get the secrets.
+		}
+
 		namespace := project.NewNamespace(namespaceConfig.Name, namespaceConfig.Envs)
 
 		// No full namepsace.Validate needed here.
@@ -87,7 +109,7 @@ func AddSOPSRecipient(ctx context.Context, args AddSOPSRecipientArgs) error {
 			return fmt.Errorf("validating filesystem layout of namespace %s: %w", namespace.Name, err)
 		}
 
-		namespaceSopsFilePaths, err := namespace.IterSecretFilesOrdered(args.Envs)
+		namespaceSopsFilePaths, err := namespace.IterSecretFilesOrdered(namespaceEnvs)
 		if err != nil {
 			return fmt.Errorf("iterating secret files of namespace %s: %w", namespace.Name, err)
 		}
@@ -106,10 +128,15 @@ func AddSOPSRecipient(ctx context.Context, args AddSOPSRecipientArgs) error {
 
 	sopsConfigPath := project.SOPSConfigFile(args.ProjectPath)
 
-	creationRules := make([]string, 0, len(args.Envs))
+	// The defaults files apply to every env, so every env's recipient is added to their rule.
+	creationRules := []string{identity.SOPSConfigCreationRule(project.SecretFileName(""))}
 	for _, env := range args.Envs {
-		envCreationRule := identity.SOPSConfigCreationRule(env)
-		creationRules = append(creationRules, envCreationRule)
+		creationRules = append(creationRules, identity.SOPSConfigCreationRule(project.SecretFileName(env)))
+	}
+
+	ageKeyFiles, err := localAgeKeyFiles(args.ProjectMetadata, args.ProjectEnvs)
+	if err != nil {
+		return err
 	}
 
 	funcImplArgs := identity.AddSOPSIdentityArgs{
@@ -117,6 +144,7 @@ func AddSOPSRecipient(ctx context.Context, args AddSOPSRecipientArgs) error {
 		CreationRules:  creationRules,
 		SopsFilePaths:  sopsFilePaths,
 		Recipient:      args.Recipient,
+		AgeKeyFiles:    ageKeyFiles,
 	}
 
 	if err := identity.AddSOPSIdentity(ctx, funcImplArgs); err != nil {

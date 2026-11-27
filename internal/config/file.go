@@ -5,8 +5,9 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/TimCares/go-dockerctl/internal/utils"
 	"github.com/goccy/go-yaml"
+
+	"github.com/TimCares/go-dockerctl/internal/utils"
 )
 
 // Load reads the dockerctl config file.
