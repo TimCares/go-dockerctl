@@ -22,6 +22,15 @@ import (
 	"github.com/TimCares/go-dockerctl/internal/utils"
 )
 
+// SOPSKeySources is the kind of recipient an identity command added.
+// Age is the only kind dockerctl adds.
+type SOPSKeySources string
+
+const (
+	// Age is an age X25519 key.
+	Age SOPSKeySources = "age"
+)
+
 var AgeRecipientPattern = regexp.MustCompile(`^age1[a-z0-9^1bio]{58}$`)
 
 // ageKeyFileSubpath mirrors the layout SOPS uses for its own default age key file.
@@ -136,9 +145,12 @@ func MaybeCreateNewAgeIdentity(ctx context.Context, identityPath string) (string
 
 type AddSOPSIdentityArgs struct {
 	SopsConfigPath string
-	CreationRules  []string
-	SopsFilePaths  []string
-	Recipient      string
+	// RecipientRules are the path regexes of the creation rules Recipient is added to.
+	RecipientRules []string
+	// DerivedRules are recomputed from their sources after Recipient was added.
+	DerivedRules  []internalSOPS.DerivedRule
+	SopsFilePaths []string
+	Recipient     string
 	// AgeKeyFiles are the key files of this host, used to decrypt files that are already encrypted.
 	AgeKeyFiles []string
 }
@@ -153,14 +165,21 @@ func AddSOPSIdentity(ctx context.Context, opts AddSOPSIdentityArgs) error {
 		return err
 	}
 
-	if err := addAgeRecipientToSOPSConfig(ctx, opts.SopsConfigPath, opts.CreationRules, opts.Recipient); err != nil {
+	err = internalSOPS.UpdateConfig(ctx, opts.SopsConfigPath, opts.RecipientRules, opts.Recipient, opts.DerivedRules)
+	if err != nil {
 		return fmt.Errorf("adding recipient to sops config %s: %w", opts.SopsConfigPath, err)
 	}
 
 	for _, sopsFilePath := range opts.SopsFilePaths {
 		err := updateOrEncrypt(ctx, opts.SopsConfigPath, sopsFilePath, identities)
+		if internalSOPS.IsNoKeyError(err) {
+			return fmt.Errorf(
+				"none of this host's keys can decrypt %s. %s already lists the recipient, so running the same command on a host that can decrypt the file finishes the update: %w",
+				sopsFilePath, opts.SopsConfigPath, err,
+			)
+		}
 		if err != nil {
-			return fmt.Errorf("adding recipient as recipient to %s: %w", sopsFilePath, err)
+			return fmt.Errorf("adding recipient to %s: %w", sopsFilePath, err)
 		}
 	}
 

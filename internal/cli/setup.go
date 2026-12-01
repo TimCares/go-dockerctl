@@ -117,7 +117,7 @@ func loadConfig(settings CLISettings) (*config.Config, error) {
 
 	applyLogSettings(&cfg.Observability, settings) // Before we validate!
 
-	if err := cfg.Validate(settings.ProjectPath); err != nil {
+	if err := cfg.Validate(); err != nil {
 		return nil, fmt.Errorf("validating config: %w", err)
 	}
 	return cfg, nil

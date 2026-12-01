@@ -10,6 +10,7 @@ import (
 	"github.com/TimCares/go-dockerctl/internal/appdirs"
 	"github.com/TimCares/go-dockerctl/internal/config"
 	"github.com/TimCares/go-dockerctl/internal/identity"
+	internalSOPS "github.com/TimCares/go-dockerctl/internal/identity/sops"
 	"github.com/TimCares/go-dockerctl/internal/observability"
 	"github.com/TimCares/go-dockerctl/internal/observability/events"
 	"github.com/TimCares/go-dockerctl/internal/project"
@@ -72,6 +73,38 @@ func localAgeKeyFiles(projectMetadata *project.ProjectMetadata, envs []string) (
 	return utils.FilterFilesExist(keyFiles)
 }
 
+// envRules are the creation rules of the values files of envs, shared by the root and all namespaces.
+// They hold the recipients of each env. A namespace can't have the values file of an env it isn't in,
+// see [project.Namespace.ValidateLayout].
+func envRules(envs []string) []string {
+	rules := make([]string, 0, len(envs))
+	for _, env := range envs {
+		rules = append(rules, internalSOPS.FileNameRule(project.SecretFileName(env)))
+	}
+	return rules
+}
+
+// sharedFileRules are the creation rules of the files shared by several envs, which get the recipients of those envs.
+//
+// Each such file gets its own rule. One rule for all defaults files would give the defaults
+// of a namespace to envs the namespace isn't in.
+func sharedFileRules(projectEnvs []string, namespaceConfigs []config.NamespaceConfig) []internalSOPS.DerivedRule {
+	// SOPS matches path regexes against the path relative to the SOPS config, which is in the project root.
+	// So the paths are built from an empty root.
+	rules := []internalSOPS.DerivedRule{
+		{PathRegex: internalSOPS.FilePathRule(filepath.Join(project.SecretsDir(""), project.SecretFileName(""))), Sources: envRules(projectEnvs)},
+		{PathRegex: internalSOPS.FilePathRule(project.DockerctlSecretsFile("")), Sources: envRules(projectEnvs)},
+	}
+	for _, namespaceConfig := range namespaceConfigs {
+		defaultsFile := filepath.Join(project.SecretsDir(project.NamespaceDir("", namespaceConfig.Name)), project.SecretFileName(""))
+		rules = append(rules, internalSOPS.DerivedRule{
+			PathRegex: internalSOPS.FilePathRule(defaultsFile),
+			Sources:   envRules(namespaceConfig.Envs),
+		})
+	}
+	return rules
+}
+
 type AddSOPSRecipientArgs struct {
 	ProjectPath      string
 	ProjectMetadata  *project.ProjectMetadata
@@ -95,6 +128,7 @@ func AddSOPSRecipient(ctx context.Context, args AddSOPSRecipientArgs) error {
 		rootSOPSFilePaths[i] = filepath.Join(project.SecretsDir(args.ProjectPath), rootSOPSFilePaths[i])
 	}
 	sopsFilePaths = append(sopsFilePaths, rootSOPSFilePaths...)
+	sopsFilePaths = append(sopsFilePaths, project.DockerctlSecretsFile(args.ProjectPath))
 
 	for _, namespaceConfig := range args.NamespaceConfigs {
 		namespaceEnvs := utils.Intersect(args.Envs, namespaceConfig.Envs)
@@ -103,9 +137,10 @@ func AddSOPSRecipient(ctx context.Context, args AddSOPSRecipientArgs) error {
 		}
 
 		namespace := project.NewNamespace(namespaceConfig.Name, namespaceConfig.Envs)
+		namespaceDir := project.NamespaceDir(args.ProjectPath, namespace.Name)
 
 		// No full namepsace.Validate needed here.
-		if err := namespace.ValidateLayout(namespaceConfig.Path); err != nil {
+		if err := namespace.ValidateLayout(namespaceDir); err != nil {
 			return fmt.Errorf("validating filesystem layout of namespace %s: %w", namespace.Name, err)
 		}
 
@@ -115,7 +150,7 @@ func AddSOPSRecipient(ctx context.Context, args AddSOPSRecipientArgs) error {
 		}
 
 		for i := range namespaceSopsFilePaths {
-			namespaceSopsFilePaths[i] = filepath.Join(project.SecretsDir(namespaceConfig.Path), namespaceSopsFilePaths[i])
+			namespaceSopsFilePaths[i] = filepath.Join(project.SecretsDir(namespaceDir), namespaceSopsFilePaths[i])
 		}
 
 		sopsFilePaths = append(sopsFilePaths, namespaceSopsFilePaths...)
@@ -126,22 +161,15 @@ func AddSOPSRecipient(ctx context.Context, args AddSOPSRecipientArgs) error {
 		return err
 	}
 
-	sopsConfigPath := project.SOPSConfigFile(args.ProjectPath)
-
-	// The defaults files apply to every env, so every env's recipient is added to their rule.
-	creationRules := []string{identity.SOPSConfigCreationRule(project.SecretFileName(""))}
-	for _, env := range args.Envs {
-		creationRules = append(creationRules, identity.SOPSConfigCreationRule(project.SecretFileName(env)))
-	}
-
 	ageKeyFiles, err := localAgeKeyFiles(args.ProjectMetadata, args.ProjectEnvs)
 	if err != nil {
 		return err
 	}
 
 	funcImplArgs := identity.AddSOPSIdentityArgs{
-		SopsConfigPath: sopsConfigPath,
-		CreationRules:  creationRules,
+		SopsConfigPath: project.SOPSConfigFile(args.ProjectPath),
+		RecipientRules: envRules(args.Envs),
+		DerivedRules:   sharedFileRules(args.ProjectEnvs, args.NamespaceConfigs),
 		SopsFilePaths:  sopsFilePaths,
 		Recipient:      args.Recipient,
 		AgeKeyFiles:    ageKeyFiles,

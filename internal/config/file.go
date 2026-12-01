@@ -32,7 +32,7 @@ func LoadConfig(path string) (*Config, error) {
 	// Settings then win: path and env are not in the file.
 	// A non-nil log field is an explicit flag or environment variable.
 	cfg := DefaultConfig()
-	if err := yaml.Unmarshal(configBody, &cfg); err != nil {
+	if err := yaml.UnmarshalWithOptions(configBody, &cfg, yaml.DisallowUnknownField()); err != nil {
 		return nil, fmt.Errorf("parsing config file %s: %w", path, err)
 	}
 

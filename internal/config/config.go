@@ -4,54 +4,29 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 
-	"github.com/TimCares/go-dockerctl/internal/docker"
 	"github.com/TimCares/go-dockerctl/internal/observability"
-	"github.com/TimCares/go-dockerctl/internal/project"
 	"github.com/TimCares/go-dockerctl/internal/utils"
 )
 
 var validEntityNamePattern = regexp.MustCompile(`^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$`)
 
 // NamespaceConfig is a single docker compose project managed by dockerctl.
+// Its dir is always namespaces/<name> in the project, and its compose file is always docker-compose.yaml.
 type NamespaceConfig struct {
-	Name              string                 `yaml:"name"`
-	Path              string                 `yaml:"path"`
-	DockerComposeFile string                 `yaml:"dockerComposeFile"`
-	Envs              utils.UniqueStringList `yaml:"envs,omitempty"` // nil (key absent) means all global envs.
-	DisableDeploy     bool                   `yaml:"disable_deploy"` // Helpful if you have a namespace that should not always be deployed, but want to list it for consistency.
+	Name          string                 `yaml:"name"`
+	Envs          utils.UniqueStringList `yaml:"envs,omitempty"` // nil (key absent) means all global envs.
+	DisableDeploy bool                   `yaml:"disable_deploy"` // Helpful if you have a namespace that should not always be deployed, but want to list it for consistency.
 }
 
-// For each namespace mentioned in the config, checks:
-// 1. Namespace name validity and uniqueness.
-// 2. Namespace path validity (if given, else set default). A relative path is relative to the project, not the working directory.
-// 3. Docker compose file name validity (if given, else set default).
-// 4. Check if the envs of a namespace are a subset of the global envs.
-//
-// Returns an error if any of the checked points are invalid, writes defaults into the config if fields are empty.
-func (cfg *NamespaceConfig) Validate(projectPath string) error {
+// Validate checks the validity of the namespace name.
+// Its uniqueness and envs are checked by [Config.Validate], as they depend on the other namespaces and the global envs.
+func (cfg *NamespaceConfig) Validate() error {
 	if !validEntityNamePattern.MatchString(cfg.Name) {
 		return fmt.Errorf("invalid namespace name %q: must be kebab-case and start with a lowercase letter", cfg.Name)
 	}
-
-	if cfg.Path == "" {
-		cfg.Path = project.NamespaceDir(projectPath, cfg.Name)
-	} else if !filepath.IsAbs(cfg.Path) {
-		cfg.Path = filepath.Join(projectPath, cfg.Path) // Resolve against the path of the project dir, not the CWD.
-	}
-	absFilePath, err := filepath.Abs(cfg.Path)
-	if err != nil {
-		return err
-	}
-	cfg.Path = absFilePath
-
-	if cfg.DockerComposeFile == "" {
-		cfg.DockerComposeFile = docker.DockerComposeFileName
-	}
-
 	return nil
 }
 
@@ -99,7 +74,7 @@ func DefaultConfig() Config {
 	}
 }
 
-func (cfg *Config) Validate(projectPath string) error {
+func (cfg *Config) Validate() error {
 	if !validEntityNamePattern.MatchString(cfg.Name) {
 		return fmt.Errorf("invalid project name %q: must be kebab-case and start with a lowercase letter", cfg.Name)
 	}
@@ -120,10 +95,12 @@ func (cfg *Config) Validate(projectPath string) error {
 	for i := range cfg.Namespaces {
 		namespaceConfig := &cfg.Namespaces[i]
 
-		if err := namespaceConfig.Validate(projectPath); err != nil {
+		if err := namespaceConfig.Validate(); err != nil {
 			return fmt.Errorf("validating namespace config %s: %w", namespaceConfig.Name, err)
 		}
 
+		// We check the overlap not directly in NamespaceConfig.Validate, because a config check should be self-contained.
+		// It is just a container holding config data, so its validation should just focus on its data without dependencies.
 		if namespaceConfig.Envs == nil {
 			namespaceConfig.Envs = slices.Clone(cfg.Envs)
 		} else if !utils.IsSubset(namespaceConfig.Envs, cfg.Envs) { // Also guarantees namespaceConfig.Envs have the right regex pattern.
@@ -136,7 +113,7 @@ func (cfg *Config) Validate(projectPath string) error {
 		seenNames[namespaceConfig.Name] = struct{}{}
 	}
 
-	if err := observability.ValidateObservabilityConfig(&cfg.Observability); err != nil {
+	if err := cfg.Observability.Validate(); err != nil {
 		return err
 	}
 

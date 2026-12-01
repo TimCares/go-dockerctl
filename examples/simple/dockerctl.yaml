@@ -2,8 +2,6 @@
 apiVersion: 1
 name: dockerctl-simple-example-project
 
-sharedNetworks:
-
 envs:
   - dev
   - stage

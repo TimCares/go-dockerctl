@@ -82,7 +82,7 @@ func (cfg *ObservabilityConfig) ApplyDefaults() {
 	}
 }
 
-func ValidateObservabilityConfig(cfg *ObservabilityConfig) error {
+func (cfg *ObservabilityConfig) Validate() error {
 	logging := &cfg.Logging
 	logging.LogLevel = strings.TrimSpace(logging.LogLevel)
 	level, err := zapcore.ParseLevel(logging.LogLevel)

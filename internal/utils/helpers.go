@@ -3,23 +3,21 @@ package utils
 import (
 	"fmt"
 	"os"
-
-	"go.yaml.in/yaml/v4"
 )
 
 // UniqueStringList is a list of strings that rejects duplicates when decoded from YAML.
+//
+// UnmarshalYAML matches goccy's InterfaceUnmarshaler, which is what LoadConfig uses.
 type UniqueStringList []string
 
 // UnmarshalYAML decodes a YAML sequence and fails if any value appears more than once.
-func (s *UniqueStringList) UnmarshalYAML(node *yaml.Node) error {
+func (s *UniqueStringList) UnmarshalYAML(unmarshal func(any) error) error {
 	var values []string
-
-	if err := node.Decode(&values); err != nil {
+	if err := unmarshal(&values); err != nil {
 		return err
 	}
 
 	seen := make(map[string]struct{}, len(values))
-
 	for _, v := range values {
 		if _, exists := seen[v]; exists {
 			return fmt.Errorf("duplicate value %q", v)

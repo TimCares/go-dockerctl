@@ -26,6 +26,9 @@ type configVersion struct {
 // CheckMajorAPIVersionMatch finds the first occurrence of "apiVersion" in "rawBody"
 // (must be at the beginning of a line) and checks whether the version matches
 // with apiVersion.
+//
+// Unknown fields are allowed here on purpose: this only peeks at apiVersion
+// before the full schema of the file is decoded.
 func CheckMajorAPIVersionMatch(rawBody []byte, apiVersion uint) (*uint, error) {
 	var cfg configVersion
 	if err := yaml.Unmarshal(rawBody, &cfg); err != nil {

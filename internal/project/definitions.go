@@ -9,14 +9,15 @@ import (
 // Every path inside a project is built from these, so the layout lives in one place.
 // Paths on the machine, outside of any project, are owned by the appdirs package.
 const (
-	configFileName     = "dockerctl.yaml"
-	sopsConfigFileName = ".sops.yaml"
-	secretsDirName     = ".secrets"
-	configDirName      = "config"
-	templatesDirName   = "templates"
-	namespacesDirName  = "namespaces"
-	metaDirName        = ".dockerctl"
-	metaFileName       = "project.json"
+	configFileName           = "dockerctl.yaml"
+	sopsConfigFileName       = ".sops.yaml"
+	secretsDirName           = ".secrets"
+	dockerctlSecretsFileName = "dockerctl.sops.yaml"
+	configDirName            = "config"
+	templatesDirName         = "templates"
+	namespacesDirName        = "namespaces"
+	metaDirName              = ".dockerctl"
+	metaFileName             = "project.json"
 )
 
 // ConfigFile is the dockerctl config file of the project at root.
@@ -29,7 +30,7 @@ func SOPSConfigFile(root string) string {
 	return filepath.Join(root, sopsConfigFileName)
 }
 
-// NamespaceDir is the default dir of a namespace, used when its config sets no path.
+// NamespaceDir is the dir of a namespace in the project at root.
 func NamespaceDir(root string, namespace string) string {
 	return filepath.Join(root, namespacesDirName, namespace)
 }
@@ -37,6 +38,12 @@ func NamespaceDir(root string, namespace string) string {
 // SecretsDir holds the SOPS files of dir, which is either the project root or a namespace dir.
 func SecretsDir(dir string) string {
 	return filepath.Join(dir, secretsDirName)
+}
+
+// DockerctlSecretsFile holds the secrets of dockerctl itself, not of the applications,
+// for the project at root. Every host of the project needs it, whatever its env.
+func DockerctlSecretsFile(root string) string {
+	return filepath.Join(SecretsDir(root), dockerctlSecretsFileName)
 }
 
 // MetaFile holds the machine-local [ProjectMetadata] of the project at root.
